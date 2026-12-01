@@ -37,6 +37,7 @@ function doPost(e) {
   try {
     if (body.action === 'board') return json_(board_(body));
     if (body.action === 'submit') return json_(submit_(body));
+    if (body.action === 'bf_submit') return json_(bfSubmit_(body));
     if (body.action === 'admin') return json_(admin_(body));
     return json_({ error: 'Unknown action.' });
   } catch (err) {
@@ -139,7 +140,7 @@ function admin_(body) {
     cache.put('pin_fails', String(fails + 1), 900);
     return { error: 'wrong_pin' };
   }
-  return { rows: rows_() };
+  return { rows: rows_(), bf: bfRows_() };
 }
 
 /* ---------------- sheet helpers ---------------- */
@@ -198,4 +199,77 @@ function count_(v) {
   if (!s) return null;
   const n = parseInt(s, 10);
   return isFinite(n) && n >= 0 ? n : null;
+}
+
+/* ---------------- Black Friday weekend 2026 ---------------- */
+
+const BF_TAB = 'Black Friday 2026';
+const BF_HEADERS = ['handle', 'display_name', 'program', 'revenue', 'orders', 'total_cost', 'cost_per_order', 'created_at'];
+const BF_TEXT = { handle: 1, display_name: 1, program: 1, created_at: 1 };
+
+function bfTab_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(BF_TAB);
+  if (!sh) sh = ss.insertSheet(BF_TAB, ss.getNumSheets()); // last, so the weekly tab stays first
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(BF_HEADERS);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function bfSubmit_(body) {
+  const program = programFor_(body.code);
+  if (!program) return { error: 'wrong_code' };
+  const name = String(body.displayName || '').trim().slice(0, 120);
+  const handle = String(body.handle || '').trim().replace(/^@+/, '').toLowerCase().slice(0, 80);
+  if (!name || !handle) return { error: 'Name and TikTok handle are both required.' };
+  const revenue = money_(body.revenue);
+  const orders = count_(body.orders);
+  const cost = money_(body.cost);
+  if (revenue === null) return { error: 'Add your total revenue for Nov 27 to 30. Use 0 if you had none.' };
+  if (orders === null) return { error: 'Add your total orders for Nov 27 to 30. Use 0 if you had none.' };
+  if (cost === null) return { error: 'Add your total cost for Nov 27 to 30. Your best guess is fine.' };
+  const row = {
+    handle: handle, display_name: name, program: program, revenue: revenue, orders: orders,
+    total_cost: cost, cost_per_order: orders > 0 ? Math.round(cost / orders * 100) / 100 : null,
+    created_at: new Date().toISOString(),
+  };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = bfTab_();
+    const values = sh.getDataRange().getValues();
+    const line = BF_HEADERS.map(function (h) {
+      const v = row[h];
+      if (v === null || v === undefined || v === '') return '';
+      return BF_TEXT[h] ? "'" + String(v) : v;
+    });
+    let at = -1;
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === handle) { at = i + 1; break; }
+    }
+    if (at > 0) sh.getRange(at, 1, 1, BF_HEADERS.length).setValues([line]);
+    else sh.appendRow(line);
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true, program: program, row: row };
+}
+
+function bfRows_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(BF_TAB);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getDataRange().getValues().slice(1).map(function (v) {
+    const o = {};
+    BF_HEADERS.forEach(function (h, j) {
+      const x = v[j];
+      if (x === '' || x === null || x === undefined) o[h] = null;
+      else if (BF_TEXT[h]) o[h] = x instanceof Date ? iso_(x) : String(x);
+      else o[h] = Number(x);
+    });
+    o.program = o.program ? String(o.program).toLowerCase() : null;
+    return o;
+  }).filter(function (o) { return o.handle; });
 }

@@ -18,7 +18,7 @@
 
   var API = window.TRACKER_API || '';
   var ADMIN = /[?&#]admin\b/.test(location.search + location.hash);
-  var K = { code: 'mt_code', handle: 'mt_handle', name: 'mt_name', week: 'mt_week', pin: 'mt_pin' };
+  var K = { code: 'mt_code', handle: 'mt_handle', name: 'mt_name', week: 'mt_week', pin: 'mt_pin', bf: 'mt_bf26' };
 
   /* ---------- small helpers ---------- */
   function get(k, s) { try { return (s || localStorage).getItem(k) || ''; } catch (e) { return ''; } }
@@ -26,6 +26,8 @@
   function drop(k, s) { try { (s || localStorage).removeItem(k); } catch (e) {} }
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function count(v) { return v == null ? '--' : Math.round(v).toLocaleString('en-US'); }
+  function cents(v) { return v == null ? '--' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  var BF_BTN = '<button class="quiet glass bfbtn" id="toBF">How did you do on Black Friday?</button>';
   function money(v) { return v == null ? '--' : '$' + Math.round(v).toLocaleString('en-US'); }
   function shortDate(iso) { var p = String(iso).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }
   function stamp(iso) { var t = new Date(iso); if (isNaN(t)) return ''; return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
@@ -89,7 +91,7 @@
   function showForm(err, sending) {
     wide(false);
     var h = get(K.handle);
-    var action = get(K.week) === weekEnding() ? '<button class="quiet glass" id="toBoard">Leaderboard</button>' : '';
+    var action = '<div class="sync">' + BF_BTN + (get(K.week) === weekEnding() ? '<button class="quiet glass" id="toBoard">Leaderboard</button>' : '') + '</div>';
     app.innerHTML =
       header(word(), 'This Week', action) +
       '<p class="lead">Put your numbers in and the board opens up. Everyone sees sales only. Your dollar numbers go to Levi and nobody else.</p>' +
@@ -109,6 +111,7 @@
       (err ? '<p class="err">' + esc(err) + '</p>' : '') +
       '</form>' + foot();
     if ($('toBoard')) $('toBoard').onclick = function () { showBoard(); };
+    $('toBF').onclick = function () { showBF(); };
     $('f').onsubmit = submit;
   }
 
@@ -172,7 +175,7 @@
     }).join('');
 
     app.innerHTML =
-      header(word(), 'Shop Tracker', '<div class="sync">' + pill(state.updated) + '<button class="quiet glass" id="upd">Update my numbers</button></div>') +
+      header(word(), 'Shop Tracker', '<div class="sync">' + pill(state.updated) + BF_BTN + '<button class="quiet glass" id="upd">Update my numbers</button></div>') +
       '<section class="totals" aria-label="This week">' +
       '<div class="glass hero"><span class="eyebrow">Your rank</span><b>' + (myRank ? '#' + myRank + ' of ' + rows.length : '--') + '</b></div>' +
       '<div class="glass"><span class="eyebrow">Sales, 28 days, everyone</span><b>' + count(total) + '</b></div>' +
@@ -182,6 +185,73 @@
       '<section><div class="sec-head"><h2>Leaderboard</h2><span class="eyebrow">Ranked by sales, last 28 days</span></div>' +
       '<div class="board glass">' + list + '</div></section>' + foot();
     $('upd').onclick = function () { showForm(); };
+    $('toBF').onclick = function () { showBF(); };
+  }
+
+
+  /* =========================================================
+     Black Friday weekend check in (members)
+     ========================================================= */
+  function showBF(err) {
+    wide(false);
+    var h = get(K.handle);
+    app.innerHTML =
+      header(word(), 'Black Friday Weekend', '<button class="quiet glass" id="back">Back to the tracker</button>') +
+      '<p class="lead">How did you do Black Friday through Cyber Monday? In Seller Center, set the date range to <b>Nov 27 to Nov 30</b> and copy your numbers. Only Levi sees these. He may show the list on the live.</p>' +
+      '<form class="panel glass" id="f">' +
+      '<div class="group"><div class="row2">' +
+      fld('name', 'Your name', '', 'First and last', get(K.name), 'text', 'name') +
+      fld('handle', 'TikTok handle', '', '@yourshop', h ? '@' + h : '', 'text', 'off') +
+      '</div></div>' +
+      '<div class="group"><span class="eyebrow">Nov 27 to Nov 30</span>' +
+      '<div class="row2">' + fld('revenue', 'Total revenue', 'Dollars, numbers only', 'Like 1250', '', 'decimal') + fld('orders', 'Total orders', 'A count, not dollars', 'Like 48', '', 'numeric') + '</div>' +
+      fld('cost', 'Total cost', 'Everything you spent: products, shipping, ads, samples. Your best guess is fine.', 'Like 700', '', 'decimal') +
+      '</div>' +
+      '<button class="primary" type="submit" id="go">Submit</button>' +
+      (err ? '<p class="err">' + esc(err) + '</p>' : '') +
+      '</form>' + foot();
+    $('back').onclick = function () { route(); };
+    $('f').onsubmit = submitBF;
+  }
+
+  function submitBF(e) {
+    e.preventDefault();
+    var v = function (id) { return $(id).value.trim(); };
+    var payload = { code: state.code, displayName: v('name'), handle: v('handle'), revenue: v('revenue'), orders: v('orders'), cost: v('cost') };
+    var err = function (m) { var p = document.querySelector('#f .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('f').appendChild(p); } p.textContent = m; };
+    if (!payload.displayName || !payload.handle) return err('Name and TikTok handle are both required.');
+    if (!payload.revenue) return err('Add your total revenue. Use 0 if you had none.');
+    if (!payload.orders) return err('Add your total orders. Use 0 if you had none.');
+    if (/[$.]/.test(payload.orders) || !/^[0-9,\s]+$/.test(payload.orders)) return err('Total orders should be a count, like 48. Not a dollar amount.');
+    if (!payload.cost) return err('Add your total cost. Your best guess is fine.');
+    var btn = $('go'); btn.disabled = true; btn.textContent = 'Sending';
+    api('bf_submit', payload).then(function (d) {
+      if (d.error === 'wrong_code') { drop(K.code); state.code = ''; return showCode('That code is not right. Check it with Levi.'); }
+      if (d.error) { btn.disabled = false; btn.textContent = 'Submit'; return err(d.error); }
+      put(K.handle, payload.handle.replace(/^@+/, '').toLowerCase());
+      put(K.name, payload.displayName);
+      var r = d.row || {};
+      put(K.bf, JSON.stringify(r));
+      showBFDone(r);
+    }).catch(function () {
+      btn.disabled = false; btn.textContent = 'Submit';
+      err('Could not reach the tracker. Check your connection and try again.');
+    });
+  }
+
+  function showBFDone(r) {
+    wide(false);
+    app.innerHTML =
+      header(word(), 'Black Friday Weekend', '<button class="quiet glass" id="back">Back to the tracker</button>') +
+      '<section class="panel glass bfdone"><span class="eyebrow">Your cost per order</span><b class="bfbig">' + cents(r.cost_per_order) + '</b>' +
+      '<p class="lead">Total cost ÷ total orders. This is what each order cost you to get and fulfill over the weekend.</p>' +
+      '<div class="kv">' +
+      '<div class="stat2"><span class="eyebrow">Revenue</span><b>' + money(r.revenue) + '</b></div>' +
+      '<div class="stat2"><span class="eyebrow">Orders</span><b>' + count(r.orders) + '</b></div>' +
+      '<div class="stat2"><span class="eyebrow">Total cost</span><b>' + money(r.total_cost) + '</b></div>' +
+      '</div><button class="quiet glass" id="again">Change my numbers</button></section>' + foot();
+    $('back').onclick = function () { route(); };
+    $('again').onclick = function () { showBF(); };
   }
 
   function route() {
@@ -199,7 +269,7 @@
   /* =========================================================
      Mentor side: ?admin
      ========================================================= */
-  var A = { rows: [], open: null, filter: 'all', q: '', money: false };
+  var A = { rows: [], bf: [], open: null, filter: 'all', q: '', money: false, view: /bf/.test(location.hash) ? 'bf' : 'weekly' };
 
   function adminLogin(err) {
     wide(false);
@@ -215,7 +285,8 @@
       if (d.error) { drop(K.pin, sessionStorage); return adminLogin(d.error === 'wrong_pin' ? 'Wrong PIN.' : d.error); }
       put(K.pin, pin, sessionStorage);
       A.rows = d.rows || [];
-      renderAdmin();
+      A.bf = d.bf || [];
+      A.view === 'bf' ? renderBFAdmin() : renderAdmin();
     }).catch(function () { adminLogin('Could not reach the tracker.'); });
   }
 
@@ -266,7 +337,7 @@
     }
 
     app.innerHTML =
-      header('MENTOR VIEW', 'Shop Tracker', '<div class="sync">' + pill(last) + '<button class="quiet glass" id="refresh">Refresh</button></div>') +
+      header('MENTOR VIEW', 'Shop Tracker', '<div class="sync">' + pill(last) + '<button class="quiet glass bfbtn" id="toBFA">Black Friday</button><button class="quiet glass" id="refresh">Refresh</button></div>') +
       '<section class="totals">' +
       '<div class="glass hero"><span class="eyebrow">Sales, 28 days, combined</span><b>' + count(tOrders) + '</b></div>' +
       '<div class="glass"><span class="eyebrow">Top seller</span><b>' + (scoped[0] ? '@' + esc(scoped[0].handle) : '--') + '</b></div>' +
@@ -289,6 +360,7 @@
       foot('<span>Mentor view. Dollars stay hidden until you open a member and tap Show dollars.</span>');
 
     $('refresh').onclick = function () { loadAdmin(get(K.pin, sessionStorage)); };
+    $('toBFA').onclick = function () { A.view = 'bf'; renderBFAdmin(); };
     if ($('close')) $('close').onclick = function () { A.open = null; renderAdmin(); };
     if ($('money')) $('money').onclick = function () { A.money = !A.money; renderAdmin(); };
     Array.prototype.forEach.call(app.querySelectorAll('[data-open]'), function (b) {
@@ -302,6 +374,34 @@
     Array.prototype.forEach.call(app.querySelectorAll('[data-filter]'), function (b) { b.onclick = function () { A.filter = b.getAttribute('data-filter'); renderAdmin(); }; });
     var q = $('q');
     q.oninput = function () { A.q = q.value.trim().toLowerCase().replace(/^@/, ''); renderAdmin(); var n = $('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  }
+
+
+  function renderBFAdmin() {
+    wide(true);
+    var list = A.bf.filter(function (r) { return A.filter === 'all' || (r.program || 'accelerator') === A.filter; })
+      .sort(function (x, y) { return (y.revenue || 0) - (x.revenue || 0); });
+    var sum = function (k) { return list.reduce(function (s, r) { return s + (r[k] || 0); }, 0); };
+    var tRev = sum('revenue'), tOrd = sum('orders'), tCost = sum('total_cost');
+    var last = A.bf.reduce(function (s, r) { return r.created_at > s ? r.created_at : s; }, '');
+    var seg = '<div class="seg glass" role="group">' + [['all', 'All'], ['accelerator', 'Accelerator'], ['academy', 'Academy']].map(function (o) { return '<button type="button" data-filter="' + o[0] + '" aria-pressed="' + (A.filter === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    var rows = list.length ? list.map(function (r, i) {
+      return '<tr><td class="rk">' + (i + 1) + '</td><td><span class="h">' + esc(r.display_name) + '</span><span class="hd">@' + esc(r.handle) + '</span><span class="tag">' + (LABEL[r.program] || 'Accelerator') + '</span></td>' +
+        '<td class="n">' + money(r.revenue) + '</td><td class="n">' + count(r.orders) + '</td><td class="n">' + money(r.total_cost) + '</td><td class="n cpo">' + cents(r.cost_per_order) + '</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="empty">Nobody has submitted yet. Send them to the Shop Tracker and tap the Black Friday button.</td></tr>';
+    app.innerHTML =
+      header('MENTOR VIEW', 'Black Friday Weekend', '<div class="sync">' + pill(last) + '<button class="quiet glass" id="toWeekly">Weekly board</button><button class="quiet glass" id="refresh">Refresh</button></div>') +
+      '<section class="totals">' +
+      '<div class="glass hero"><span class="eyebrow">Revenue, Nov 27 to 30, everyone</span><b>' + money(tRev) + '</b></div>' +
+      '<div class="glass"><span class="eyebrow">Orders</span><b>' + count(tOrd) + '</b></div>' +
+      '<div class="glass"><span class="eyebrow">Average cost per order</span><b>' + (tOrd ? cents(tCost / tOrd) : '--') + '</b></div>' +
+      '<div class="glass"><span class="eyebrow">Submitted</span><b>' + list.length + '</b></div></section>' +
+      '<section><div class="sec-head"><h2>Everyone’s weekend</h2><div class="controls"><span class="eyebrow">Ranked by revenue</span>' + seg + '</div></div>' +
+      '<div class="board glass bft-wrap"><table class="bft"><thead><tr><th>#</th><th>Member</th><th class="n">Revenue</th><th class="n">Orders</th><th class="n">Total cost</th><th class="n">Cost per order</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>' +
+      foot('<span>Cost per order = total cost ÷ total orders.</span>');
+    $('toWeekly').onclick = function () { A.view = 'weekly'; renderAdmin(); };
+    $('refresh').onclick = function () { loadAdmin(get(K.pin, sessionStorage)); };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-filter]'), function (b) { b.onclick = function () { A.filter = b.getAttribute('data-filter'); renderBFAdmin(); }; });
   }
 
   if (ADMIN) {
