@@ -206,6 +206,8 @@
       '<div class="group"><span class="eyebrow">Nov 27 to Nov 30</span>' +
       '<div class="row2">' + fld('revenue', 'Total revenue', 'Dollars, numbers only', 'Like 1250', '', 'decimal') + fld('orders', 'Total orders', 'A count, not dollars', 'Like 48', '', 'numeric') + '</div>' +
       fld('cost', 'Total cost', 'Everything you spent: products, shipping, ads, samples. Your best guess is fine.', 'Like 700', '', 'decimal') +
+      '<div class="field"><label for="notes">Notes<span class="sub">A sentence or two for Levi. What worked, what didn’t, what you want help with.</span></label>' +
+      '<textarea id="notes" rows="3" maxlength="600" placeholder="Like: my flash sale did well but ads lost money on Saturday"></textarea></div>' +
       '</div>' +
       '<button class="primary" type="submit" id="go">Submit</button>' +
       (err ? '<p class="err">' + esc(err) + '</p>' : '') +
@@ -217,7 +219,7 @@
   function submitBF(e) {
     e.preventDefault();
     var v = function (id) { return $(id).value.trim(); };
-    var payload = { code: state.code, displayName: v('name'), handle: v('handle'), revenue: v('revenue'), orders: v('orders'), cost: v('cost') };
+    var payload = { code: state.code, displayName: v('name'), handle: v('handle'), revenue: v('revenue'), orders: v('orders'), cost: v('cost'), notes: v('notes') };
     var err = function (m) { var p = document.querySelector('#f .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('f').appendChild(p); } p.textContent = m; };
     if (!payload.displayName || !payload.handle) return err('Name and TikTok handle are both required.');
     if (!payload.revenue) return err('Add your total revenue. Use 0 if you had none.');
@@ -387,7 +389,8 @@
     var seg = '<div class="seg glass" role="group">' + [['all', 'All'], ['accelerator', 'Accelerator'], ['academy', 'Academy']].map(function (o) { return '<button type="button" data-filter="' + o[0] + '" aria-pressed="' + (A.filter === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
     var rows = list.length ? list.map(function (r, i) {
       return '<tr><td class="rk">' + (i + 1) + '</td><td><span class="h">' + esc(r.display_name) + '</span><span class="hd">@' + esc(r.handle) + '</span><span class="tag">' + (LABEL[r.program] || 'Accelerator') + '</span></td>' +
-        '<td class="n">' + money(r.revenue) + '</td><td class="n">' + count(r.orders) + '</td><td class="n">' + money(r.total_cost) + '</td><td class="n cpo">' + cents(r.cost_per_order) + '</td></tr>';
+        '<td class="n">' + money(r.revenue) + '</td><td class="n">' + count(r.orders) + '</td><td class="n">' + money(r.total_cost) + '</td><td class="n cpo">' + cents(r.cost_per_order) + '</td></tr>' +
+        (r.notes ? '<tr class="noterow"><td></td><td colspan="5"><span class="eyebrow">Notes</span><p class="note-txt">' + esc(r.notes) + '</p></td></tr>' : '');
     }).join('') : '<tr><td colspan="6" class="empty">Nobody has submitted yet. Send them to the Shop Tracker and tap the Black Friday button.</td></tr>';
     app.innerHTML =
       header('MENTOR VIEW', 'Black Friday Weekend', '<div class="sync">' + pill(last) + '<button class="quiet glass" id="toWeekly">Weekly board</button><button class="quiet glass" id="refresh">Refresh</button></div>') +

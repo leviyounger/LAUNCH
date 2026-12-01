@@ -204,8 +204,8 @@ function count_(v) {
 /* ---------------- Black Friday weekend 2026 ---------------- */
 
 const BF_TAB = 'Black Friday 2026';
-const BF_HEADERS = ['handle', 'display_name', 'program', 'revenue', 'orders', 'total_cost', 'cost_per_order', 'created_at'];
-const BF_TEXT = { handle: 1, display_name: 1, program: 1, created_at: 1 };
+const BF_HEADERS = ['handle', 'display_name', 'program', 'revenue', 'orders', 'total_cost', 'cost_per_order', 'created_at', 'notes'];
+const BF_TEXT = { handle: 1, display_name: 1, program: 1, created_at: 1, notes: 1 };
 
 function bfTab_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -214,6 +214,8 @@ function bfTab_() {
   if (sh.getLastRow() === 0) {
     sh.appendRow(BF_HEADERS);
     sh.setFrozenRows(1);
+  } else if (sh.getRange(1, BF_HEADERS.length).getValue() !== 'notes') {
+    sh.getRange(1, 1, 1, BF_HEADERS.length).setValues([BF_HEADERS]);
   }
   return sh;
 }
@@ -234,6 +236,7 @@ function bfSubmit_(body) {
     handle: handle, display_name: name, program: program, revenue: revenue, orders: orders,
     total_cost: cost, cost_per_order: orders > 0 ? Math.round(cost / orders * 100) / 100 : null,
     created_at: new Date().toISOString(),
+    notes: String(body.notes || '').trim().slice(0, 600),
   };
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
