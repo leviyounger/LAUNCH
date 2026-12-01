@@ -27,7 +27,7 @@
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function count(v) { return v == null ? '--' : Math.round(v).toLocaleString('en-US'); }
   function cents(v) { return v == null ? '--' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-  var BF_BTN = '<button class="quiet glass bfbtn" id="toBF">How did you do on Black Friday?</button>';
+  var BF_BAR = '<section class="bfbar glass"><div><span class="eyebrow">Black Friday weekend</span><p>Your revenue, orders and cost for Nov 27 to 30, plus a quick note. Separate from your weekly numbers.</p></div><button class="primary bfcta" id="toBF" type="button">Submit Black Friday numbers</button></section>';
   function money(v) { return v == null ? '--' : '$' + Math.round(v).toLocaleString('en-US'); }
   function shortDate(iso) { var p = String(iso).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }
   function stamp(iso) { var t = new Date(iso); if (isNaN(t)) return ''; return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
@@ -91,9 +91,9 @@
   function showForm(err, sending) {
     wide(false);
     var h = get(K.handle);
-    var action = '<div class="sync">' + BF_BTN + (get(K.week) === weekEnding() ? '<button class="quiet glass" id="toBoard">Leaderboard</button>' : '') + '</div>';
+    var action = get(K.week) === weekEnding() ? '<button class="quiet glass" id="toBoard">Leaderboard</button>' : '';
     app.innerHTML =
-      header(word(), 'This Week', action) +
+      header(word(), 'This Week', action) + BF_BAR +
       '<p class="lead">Put your numbers in and the board opens up. Everyone sees sales only. Your dollar numbers go to Levi and nobody else.</p>' +
       '<form class="panel glass" id="f">' +
       '<div class="group"><div class="row2">' +
@@ -175,7 +175,7 @@
     }).join('');
 
     app.innerHTML =
-      header(word(), 'Shop Tracker', '<div class="sync">' + pill(state.updated) + BF_BTN + '<button class="quiet glass" id="upd">Update my numbers</button></div>') +
+      header(word(), 'Shop Tracker', '<div class="sync">' + pill(state.updated) + '<button class="quiet glass" id="upd">Update my numbers</button></div>') + BF_BAR +
       '<section class="totals" aria-label="This week">' +
       '<div class="glass hero"><span class="eyebrow">Your rank</span><b>' + (myRank ? '#' + myRank + ' of ' + rows.length : '--') + '</b></div>' +
       '<div class="glass"><span class="eyebrow">Sales, 28 days, everyone</span><b>' + count(total) + '</b></div>' +
@@ -212,7 +212,7 @@
       '<button class="primary" type="submit" id="go">Submit</button>' +
       (err ? '<p class="err">' + esc(err) + '</p>' : '') +
       '</form>' + foot();
-    $('back').onclick = function () { route(); };
+    $('back').onclick = function () { if (/bf/i.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); route(); };
     $('f').onsubmit = submitBF;
   }
 
@@ -252,13 +252,21 @@
       '<div class="stat2"><span class="eyebrow">Orders</span><b>' + count(r.orders) + '</b></div>' +
       '<div class="stat2"><span class="eyebrow">Total cost</span><b>' + money(r.total_cost) + '</b></div>' +
       '</div><button class="quiet glass" id="again">Change my numbers</button></section>' + foot();
-    $('back').onclick = function () { route(); };
+    $('back').onclick = function () { if (/bf/i.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); route(); };
     $('again').onclick = function () { showBF(); };
   }
 
   function route() {
     if (!API) { app.innerHTML = header('TIKTOK MENTORSHIP', 'Shop Tracker') + '<p class="lead">The tracker is not connected yet.</p>'; return; }
     if (!state.code) return showCode();
+    if (/bf/i.test(location.hash)) {
+      showBF();
+      api('board', { code: state.code }).then(function (d) {
+        if (d.error === 'wrong_code') { drop(K.code); state.code = ''; return showCode('That code is not right. Check it with Levi.'); }
+        if (d.program && d.program !== state.program) { state.program = d.program; var w = document.querySelector('.wordmark'); if (w) w.textContent = word(); }
+      }).catch(function () {});
+      return;
+    }
     if (get(K.week) === weekEnding()) return showBoard();
     // Learn the program for the wordmark without blocking the form.
     showForm();
